@@ -1,0 +1,41 @@
+{
+  "policy_version": "rank_policy_2026_12_v1",
+  "wait_bucket_midpoints_min": [2.5, 10.0, 22.5, 42.5, 75.0],
+  "wait_bucket_labels": ["0-5min", "5-15min", "15-30min", "30-60min", "60min+"],
+  "power_tier_kw": [60.0, 120.0, 180.0, 240.0, 360.0],
+  "calibration_temperature": 1.85,
+  "ood_detection": {
+    "feature_means": {
+      "detour_km": 3.5,
+      "wait_minutes": 14.0,
+      "effective_power_kw": 155.0,
+      "ambient_temp_c": 18.0,
+      "remaining_range_margin_km": 65.0
+    },
+    "feature_stds": {
+      "detour_km": 3.0,
+      "wait_minutes": 12.0,
+      "effective_power_kw": 75.0,
+      "ambient_temp_c": 14.0,
+      "remaining_range_margin_km": 45.0
+    },
+    "mahalanobis_threshold": 4.2,
+    "energy_threshold": -0.35,
+    "max_valid_power_kw": 650.0,
+    "min_valid_temp_c": -45.0,
+    "max_valid_temp_c": 65.0
+  },
+  "scoring_weights": {
+    "wait_time_penalty": 0.085,
+    "charge_time_penalty": 0.055,
+    "detour_km_penalty": 0.22,
+    "free_connector_bonus": 0.45,
+    "high_power_bonus": 0.008,
+    "degrade_fallback_penalty": 0.65,
+    "late_telemetry_penalty": 0.25,
+    "fault_connector_penalty": 0.80,
+    "low_soc_margin_penalty": 1.40
+  },
+  "min_release_confidence": 0.42,
+  "default_top_k": 5
+}

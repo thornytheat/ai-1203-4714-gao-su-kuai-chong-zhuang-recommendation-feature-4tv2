@@ -1,0 +1,80 @@
+{
+  "normal_queries": [
+    {
+      "request_id": "REQ_G2_NORMAL_001",
+      "vehicle_id": "VIN_EV800_1029",
+      "corridor_id": "G2",
+      "current_km_post": 22.0,
+      "direction": "UPBOUND",
+      "query_ts": 1796265000,
+      "soc_pct": 28.0,
+      "target_soc_pct": 80.0,
+      "battery_kwh": 95.0,
+      "vehicle_voltage_v": 800.0,
+      "preferred_power_kw": 240.0,
+      "max_detour_km": 4.0,
+      "ambient_temp_c": 17.5,
+      "is_holiday_peak": false
+    },
+    {
+      "request_id": "REQ_G15_NORMAL_002",
+      "vehicle_id": "VIN_EV400_2044",
+      "corridor_id": "G15",
+      "current_km_post": 248.0,
+      "direction": "DOWNBOUND",
+      "query_ts": 1796265000,
+      "soc_pct": 35.0,
+      "target_soc_pct": 85.0,
+      "battery_kwh": 78.0,
+      "vehicle_voltage_v": 400.0,
+      "preferred_power_kw": 120.0,
+      "max_detour_km": 5.0,
+      "ambient_temp_c": 18.0,
+      "is_holiday_peak": false
+    }
+  ],
+  "dirty_queries": [
+    {
+      "request_id": "REQ_G2_SENTINEL_003",
+      "vehicle_id": "VIN_EV800_3091",
+      "corridor_id": "G2",
+      "current_km_post": 30.0,
+      "direction": "UPBOUND",
+      "query_ts": 1796265000,
+      "soc_pct": "N/A",
+      "target_soc_pct": "未知",
+      "battery_kwh": "-",
+      "vehicle_voltage_v": "NULL",
+      "preferred_power_kw": "",
+      "max_detour_km": 5.0,
+      "ambient_temp_c": "暂无",
+      "is_holiday_peak": "true"
+    },
+    {
+      "request_id": "REQ_G2_STALE_004",
+      "vehicle_id": "VIN_EV800_4012",
+      "corridor_id": "G2",
+      "current_km_post": 25.0,
+      "direction": "UPBOUND",
+      "query_ts": 1796266200,
+      "soc_pct": 32.0,
+      "target_soc_pct": 80.0,
+      "battery_kwh": 82.0,
+      "vehicle_voltage_v": 800.0,
+      "preferred_power_kw": 200.0,
+      "max_detour_km": 6.0,
+      "ambient_temp_c": 16.0,
+      "is_holiday_peak": true
+    },
+    {
+      "request_id": "REQ_G2_QUARANTINE_005",
+      "vehicle_id": "-",
+      "corridor_id": "G2",
+      "current_km_post": -18.5,
+      "direction": "SIDEWAYS",
+      "query_ts": "not-a-timestamp",
+      "soc_pct": 145.0,
+      "battery_kwh": 75.0
+    }
+  ]
+}

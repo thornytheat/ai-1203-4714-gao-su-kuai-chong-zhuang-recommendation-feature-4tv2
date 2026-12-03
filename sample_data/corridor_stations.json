@@ -1,0 +1,149 @@
+{
+  "corridors": ["G2", "G15"],
+  "stations": [
+    {
+      "station_id": "G2_HUAQIAO_UP",
+      "station_name": "G2花桥服务区液冷超充站(上海-南京方向)",
+      "corridor_id": "G2",
+      "km_post": 42.5,
+      "direction": "UPBOUND",
+      "detour_km": 0.4,
+      "total_connectors": 16,
+      "rated_power_kw": 360.0,
+      "voltage_v": 800.0,
+      "operator_name": "EastCorridorGrid"
+    },
+    {
+      "station_id": "G2_YANGCHENG_UP",
+      "station_name": "G2阳澄湖服务区快充站(上海-南京方向)",
+      "corridor_id": "G2",
+      "km_post": 76.0,
+      "direction": "UPBOUND",
+      "detour_km": 0.6,
+      "total_connectors": 12,
+      "rated_power_kw": 240.0,
+      "voltage_v": 800.0,
+      "operator_name": "EastCorridorGrid"
+    },
+    {
+      "station_id": "G2_MEICUN_UP",
+      "station_name": "G2梅村服务区快充站(上海-南京方向)",
+      "corridor_id": "G2",
+      "km_post": 112.0,
+      "direction": "UPBOUND",
+      "detour_km": 0.5,
+      "total_connectors": 14,
+      "rated_power_kw": 180.0,
+      "voltage_v": 750.0,
+      "operator_name": "JiangsuHighwayCharge"
+    },
+    {
+      "station_id": "G2_XIZHANG_UP",
+      "station_name": "G2锡张联络线快充站(上海-南京方向)",
+      "corridor_id": "G2",
+      "km_post": 128.0,
+      "direction": "UPBOUND",
+      "detour_km": 2.4,
+      "total_connectors": 8,
+      "rated_power_kw": 120.0,
+      "voltage_v": 500.0,
+      "operator_name": "JiangsuHighwayCharge"
+    },
+    {
+      "station_id": "G2_LUZHI_OOD_UP",
+      "station_name": "G2甪直辅道实验桩群(上海-南京方向)",
+      "corridor_id": "G2",
+      "km_post": 64.0,
+      "direction": "UPBOUND",
+      "detour_km": 1.2,
+      "total_connectors": 6,
+      "rated_power_kw": 240.0,
+      "voltage_v": 800.0,
+      "operator_name": "PilotEdgeOperator"
+    },
+    {
+      "station_id": "G15_TAICANG_DOWN",
+      "station_name": "G15太仓沙溪服务区超充站(南行方向)",
+      "corridor_id": "G15",
+      "km_post": 210.0,
+      "direction": "DOWNBOUND",
+      "detour_km": 0.5,
+      "total_connectors": 10,
+      "rated_power_kw": 240.0,
+      "voltage_v": 800.0,
+      "operator_name": "CoastalChargeNet"
+    }
+  ],
+  "historical_baseline_frames": [
+    {
+      "schema_version": "v3",
+      "station_id": "G2_HUAQIAO_UP",
+      "corridor_id": "G2",
+      "event_ts": 1796178600,
+      "available_connectors": 6,
+      "total_connectors": 16,
+      "queued_vehicles": 0,
+      "rated_power_kw": 360.0,
+      "live_power_kw": 245.0,
+      "ambient_temp_c": 16.5,
+      "voltage_v": 800.0,
+      "fault_codes": []
+    },
+    {
+      "schema_version": "v3",
+      "station_id": "G2_YANGCHENG_UP",
+      "corridor_id": "G2",
+      "event_ts": 1796178600,
+      "available_connectors": 4,
+      "total_connectors": 12,
+      "queued_vehicles": 1,
+      "rated_power_kw": 240.0,
+      "live_power_kw": 182.0,
+      "ambient_temp_c": 16.0,
+      "voltage_v": 800.0,
+      "fault_codes": []
+    },
+    {
+      "schema_version": "v3",
+      "station_id": "G2_YANGCHENG_UP",
+      "corridor_id": "G2",
+      "event_ts": 1796178900,
+      "available_connectors": 3,
+      "total_connectors": 12,
+      "queued_vehicles": 2,
+      "rated_power_kw": 240.0,
+      "live_power_kw": 174.0,
+      "ambient_temp_c": 16.2,
+      "voltage_v": 800.0,
+      "fault_codes": []
+    },
+    {
+      "schema_version": "v2",
+      "site_code": "G2_MEICUN_UP",
+      "corridor_code": "G2",
+      "event_time": "2026-12-02T02:30:00Z",
+      "idle_plugs": "5",
+      "plug_capacity": "14",
+      "queue_len": "1",
+      "nominal_power_kw": "180",
+      "output_kw": "152.5",
+      "ambient_temp": "15.8",
+      "pack_voltage_v": "750",
+      "fault_tags": "OK"
+    },
+    {
+      "schema_version": "v3",
+      "station_id": "G15_TAICANG_DOWN",
+      "corridor_id": "G15",
+      "event_ts": 1796178600,
+      "available_connectors": 5,
+      "total_connectors": 10,
+      "queued_vehicles": 0,
+      "rated_power_kw": 240.0,
+      "live_power_kw": 195.0,
+      "ambient_temp_c": 17.0,
+      "voltage_v": 800.0,
+      "fault_codes": []
+    }
+  ]
+}

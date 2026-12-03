@@ -1,0 +1,18 @@
+services:
+  ev-charger-features:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "18333:8000"
+    environment:
+      EV_CHARGER_DATA_DIR: /app/data
+      EV_CHARGER_CONFIG_DIR: /app/configs
+      EV_CHARGER_HOST: 0.0.0.0
+      EV_CHARGER_PORT: "8000"
+    volumes:
+      - charger_feature_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  charger_feature_data:

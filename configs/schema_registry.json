@@ -1,0 +1,85 @@
+{
+  "code_version": "ev_feat_2026.12",
+  "active_schema_version": "v3",
+  "allowed_lateness_seconds": 900,
+  "telemetry_stale_ttl_seconds": 600,
+  "null_sentinels": [
+    "",
+    "-",
+    "--",
+    "n/a",
+    "na",
+    "null",
+    "none",
+    "nil",
+    "未知",
+    "缺失",
+    "暂无",
+    "unknown"
+  ],
+  "schema_versions": {
+    "v1": {
+      "description": "一代高速桩群网关协议（整数枪位与布尔告警）",
+      "field_aliases": {
+        "station_id": ["pile_id", "station_code", "station_id"],
+        "corridor_id": ["highway_id", "corridor_id"],
+        "event_ts": ["ts", "collect_ts", "event_ts"],
+        "available_connectors": ["free_guns", "idle_guns", "available_connectors"],
+        "total_connectors": ["total_guns", "gun_count", "total_connectors"],
+        "queued_vehicles": ["wait_cars", "queue_cnt", "queued_vehicles"],
+        "rated_power_kw": ["kw_max", "rated_kw", "rated_power_kw"],
+        "live_power_kw": ["avg_kw", "real_kw", "live_power_kw"],
+        "ambient_temp_c": ["temp_c", "env_temp", "ambient_temp_c"],
+        "fault_codes": ["fault_flag", "alarm_code", "fault_codes"],
+        "voltage_v": ["bus_v", "voltage_v"]
+      },
+      "power_scale_factor": 1.0,
+      "default_voltage_v": 500.0
+    },
+    "v2": {
+      "description": "二代场站聚合协议（字符串数值与多故障逗号拼接）",
+      "field_aliases": {
+        "station_id": ["site_code", "station_id"],
+        "corridor_id": ["corridor_code", "corridor_id"],
+        "event_ts": ["event_time", "sample_ts", "event_ts"],
+        "available_connectors": ["idle_plugs", "available_connectors"],
+        "total_connectors": ["plug_capacity", "total_connectors"],
+        "queued_vehicles": ["queue_len", "queued_vehicles"],
+        "rated_power_kw": ["nominal_power_kw", "rated_power_kw"],
+        "live_power_kw": ["output_kw", "live_power_kw"],
+        "ambient_temp_c": ["ambient_temp", "ambient_temp_c"],
+        "fault_codes": ["fault_tags", "fault_codes"],
+        "voltage_v": ["pack_voltage_v", "voltage_v"]
+      },
+      "power_scale_factor": 1.0,
+      "default_voltage_v": 750.0
+    },
+    "v3": {
+      "description": "三代超充站标准协议（液冷超充与结构化告警列表）",
+      "field_aliases": {
+        "station_id": ["station_id"],
+        "corridor_id": ["corridor_id"],
+        "event_ts": ["event_ts"],
+        "available_connectors": ["available_connectors"],
+        "total_connectors": ["total_connectors"],
+        "queued_vehicles": ["queued_vehicles"],
+        "rated_power_kw": ["rated_power_kw"],
+        "live_power_kw": ["live_power_kw"],
+        "ambient_temp_c": ["ambient_temp_c"],
+        "fault_codes": ["fault_codes"],
+        "voltage_v": ["voltage_v"]
+      },
+      "power_scale_factor": 1.0,
+      "default_voltage_v": 800.0
+    }
+  },
+  "feature_graph_edges": [
+    ["raw_telemetry", "schema_bridge"],
+    ["schema_bridge", "watermark_store"],
+    ["watermark_store", "prior_fallback"],
+    ["trip_context", "queue_predictor"],
+    ["prior_fallback", "queue_predictor"],
+    ["queue_predictor", "station_ranker"],
+    ["station_ranker", "serve_audit"]
+  ]
+}

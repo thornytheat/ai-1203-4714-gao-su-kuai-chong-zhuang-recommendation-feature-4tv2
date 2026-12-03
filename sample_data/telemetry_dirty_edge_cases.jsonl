@@ -1,0 +1,5 @@
+{"schema_version": "v1", "pile_id": "G2_HUAQIAO_UP", "highway_id": "G2", "ts": 1796264280, "free_guns": 5, "total_guns": 16, "wait_cars": 1, "kw_max": 360, "avg_kw": 240.0, "temp_c": 17.0, "fault_flag": false}
+{"schema_version": "v1", "pile_id": "G2_HUAQIAO_UP", "highway_id": "G2", "ts": 1796263000, "free_guns": 2, "total_guns": 16, "wait_cars": 5, "kw_max": 360, "avg_kw": 190.0, "temp_c": 16.0, "fault_flag": true}
+{"schema_version": "v2", "site_code": "G2_YANGCHENG_UP", "corridor_code": "G2", "event_time": 1796264940, "idle_plugs": "未知", "plug_capacity": "12", "queue_len": "N/A", "nominal_power_kw": "240", "output_kw": "-", "ambient_temp": "NULL", "fault_tags": "E09,E12"}
+{"schema_version": "v3", "station_id": "G2_LUZHI_OOD_UP", "corridor_id": "G2", "event_ts": 1796264950, "available_connectors": 1, "total_connectors": 6, "queued_vehicles": 38, "rated_power_kw": 980.0, "live_power_kw": 980.0, "ambient_temp_c": 82.0, "voltage_v": 800.0, "fault_codes": ["E_SENSOR_DRIFT"]}
+{"schema_version": "v2", "site_code": "-", "corridor_code": "G2", "event_time": 1796264920, "idle_plugs": "2", "plug_capacity": "8"}
