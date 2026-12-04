@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -69,6 +69,7 @@ class ServeAuditReceipt:
     degrade_reason_counts: dict[str, int]
     trip_sentinel_fields: tuple[str, ...]
     items: tuple[ServeRankAuditItem, ...]
+    trip_payload: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -89,6 +90,7 @@ class ServeAuditReceipt:
             "degrade_reason_counts": dict(self.degrade_reason_counts),
             "trip_sentinel_fields": list(self.trip_sentinel_fields),
             "items": [item.to_dict() for item in self.items],
+            "trip_payload": dict(self.trip_payload),
         }
 
 

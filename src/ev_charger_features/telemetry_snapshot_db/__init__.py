@@ -5,6 +5,8 @@ from .contracts import (
     StationProfile,
     StoredTelemetrySnapshot,
     TelemetryIngestReceipt,
+    TelemetryRetractionReceipt,
+    TelemetryRetractionRecord,
     WatermarkState,
 )
 from .service import TelemetrySnapshotDB
@@ -14,6 +16,8 @@ __all__ = [
     "StationProfile",
     "StoredTelemetrySnapshot",
     "TelemetryIngestReceipt",
+    "TelemetryRetractionReceipt",
+    "TelemetryRetractionRecord",
     "TelemetrySnapshotDB",
     "WatermarkState",
 ]

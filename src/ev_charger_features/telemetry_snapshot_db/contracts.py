@@ -151,3 +151,62 @@ class TelemetryIngestReceipt:
             "watermark_ts": self.watermark_ts,
             "included_in_window": self.included_in_window,
         }
+
+
+@dataclass(frozen=True)
+class TelemetryRetractionRecord:
+    """单条错报遥测撤回留痕：快照本体不可变，撤回以追加表记录。"""
+
+    retraction_id: str
+    snapshot_id: int
+    station_id: str
+    frame_digest: str
+    reason: str
+    retracted_by: str
+    retracted_ts: int
+    evidence_version: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "retraction_id": self.retraction_id,
+            "snapshot_id": self.snapshot_id,
+            "station_id": self.station_id,
+            "frame_digest": self.frame_digest,
+            "reason": self.reason,
+            "retracted_by": self.retracted_by,
+            "retracted_ts": self.retracted_ts,
+            "evidence_version": self.evidence_version,
+        }
+
+
+@dataclass(frozen=True)
+class TelemetryRetractionReceipt:
+    """一批错报遥测撤回的处理回执，携带最新的证据版本号。"""
+
+    retraction_id: str
+    retracted_snapshot_ids: tuple[int, ...]
+    already_retracted_snapshot_ids: tuple[int, ...]
+    not_found_snapshot_ids: tuple[int, ...]
+    unmatched_frame_digests: tuple[str, ...]
+    evidence_version: int
+    retracted_ts: int
+    reason: str
+    retracted_by: str
+
+    @property
+    def applied_count(self) -> int:
+        return len(self.retracted_snapshot_ids)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "retraction_id": self.retraction_id,
+            "retracted_snapshot_ids": list(self.retracted_snapshot_ids),
+            "already_retracted_snapshot_ids": list(self.already_retracted_snapshot_ids),
+            "not_found_snapshot_ids": list(self.not_found_snapshot_ids),
+            "unmatched_frame_digests": list(self.unmatched_frame_digests),
+            "applied_count": self.applied_count,
+            "evidence_version": self.evidence_version,
+            "retracted_ts": self.retracted_ts,
+            "reason": self.reason,
+            "retracted_by": self.retracted_by,
+        }

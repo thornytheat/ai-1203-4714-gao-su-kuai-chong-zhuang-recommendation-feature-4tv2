@@ -13,6 +13,7 @@
 - **数值稳定与批不变预测 (`queue_wait_predictor`)**：使用减最大值重缩放的 `stable_logsumexp` / `stable_softmax` 抵抗 `±500` 极端 logits 溢出，并通过显式有效掩码保证 `batch=1` 与 `batch=8` 动态补齐拼批推理一致（误差 `< 1e-6`）。
 - **温度缩放校准与 OOD 拒识 (`station_order_engine`)**：通过验证集 NLL 拟合温度缩放因子降低 ECE，叠加物理边界、马氏距离与能量分数拦截分布外异常桩群，避免高置信误放行。
 - **血缘审计与原子快照导出 (`charge_serve_audit`)**：将每次推荐回执与降级原因码落盘至 SQLite WAL，并采用临时文件 + `fsync` + `os.replace` 原子导出 JSON 快照。
+- **错报撤回与争议复核 (`dispute_review`)**：错报遥测可按快照/帧摘要幂等撤回，撤回后在实时特征、窗口序列与历史排队先验中统一剔除；从既有推荐回执发起复核后重算排序并另出复核回执，逐站说明名次变化；只剩邻站历史的候选按 logit 不确定边际逐邻对裁定可确认名次（不整组搁置）；证据版本号乐观守卫确保复核期间并发撤回的旧证据结果不生效，同一争议号重试幂等回放不新增有效结果。
 
 ## 目录结构
 
@@ -20,8 +21,8 @@
 configs/                  # Schema 映射注册表与精排校准策略 JSON
 docs/                     # 深度设计登记（DEPTH.md）与接口契约（SPEC.md）
 sample_data/              # 城际快充站台账、正常/脏数据遥测流与查询样例
-src/ev_charger_features/  # 7 个物理独立业务子包与顶层编排/CLI/HTTP 服务
-tests/                    # 7 个模块独立单测与端到端工作流测试
+src/ev_charger_features/  # 8 个物理独立业务子包与顶层编排/CLI/HTTP 服务
+tests/                    # 8 个模块独立单测与端到端工作流测试
 ```
 
 ## 快速运行（零第三方依赖）
@@ -51,6 +52,9 @@ PYTHONPATH=src python3 -m ev_charger_features serve --host 0.0.0.0 --port 8000 -
 - `GET /routes`：路由注册清单
 - `GET /api/v1/stations`：按高速走廊查询快充站台账
 - `POST /api/v1/telemetry/ingest`：批量写入多版本遥测帧
+- `POST /api/v1/telemetry/retract`：按快照 ID 或帧摘要幂等撤回错报遥测并推进证据版本号
 - `POST /api/v1/recommend`：执行补能站排序推荐并落盘审计回执
 - `GET /api/v1/audit/receipts` / `GET /api/v1/audit/health`：回放历史回执与降级健康汇总
 - `POST /api/v1/audit/export`：原子导出回执 JSON 快照
+- `POST /api/v1/audit/review`：从既有推荐回执发起争议复核，另出排序变化复核回执
+- `GET /api/v1/audit/reviews`：按争议号、复核号或原回执号查询复核回执

@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import time
-from typing import Any
+from typing import Any, Mapping
 
 from ev_charger_features.station_order_engine import RankingResult
 from ev_charger_features.trip_context_codec import TripContext
@@ -101,7 +101,8 @@ class ChargeServeAuditStore:
                     fallback_station_count INTEGER NOT NULL,
                     late_telemetry_station_count INTEGER NOT NULL,
                     degrade_reason_counts_json TEXT NOT NULL,
-                    trip_sentinel_fields_json TEXT NOT NULL
+                    trip_sentinel_fields_json TEXT NOT NULL,
+                    trip_payload_json TEXT NOT NULL DEFAULT '{}'
                 );
 
                 CREATE TABLE IF NOT EXISTS serve_rank_items (
@@ -132,6 +133,14 @@ class ChargeServeAuditStore:
                     ON serve_rank_items (receipt_id, rank ASC);
                 """
             )
+            self._ensure_trip_payload_column(conn)
+
+    @staticmethod
+    def _ensure_trip_payload_column(conn: sqlite3.Connection) -> None:
+        """为既有库补齐 trip_payload_json 列（争议复核需回放原始请求载荷）。"""
+        columns = {str(row["name"]) for row in conn.execute("PRAGMA table_info(serve_receipts)").fetchall()}
+        if "trip_payload_json" not in columns:
+            conn.execute("ALTER TABLE serve_receipts ADD COLUMN trip_payload_json TEXT NOT NULL DEFAULT '{}'")
 
     def journal_mode(self) -> str:
         with self._connect() as conn:
@@ -146,12 +155,14 @@ class ChargeServeAuditStore:
         active_schema_version: str,
         config_hash: str,
         served_ts: int | None = None,
+        trip_payload: Mapping[str, Any] | None = None,
     ) -> ServeAuditReceipt:
         """将一次精排结果及特征血缘写入 WAL 数据库并返回回执。"""
         now_ts = int(served_ts) if served_ts is not None else int(time.time())
         snapshot_digest = _build_snapshot_digest(ranking, active_schema_version, config_hash)
         receipt_seed = f"{trip.request_id}:{now_ts}:{snapshot_digest[:16]}"
         receipt_id = "rcpt_" + hashlib.sha256(receipt_seed.encode("utf-8")).hexdigest()[:16]
+        payload_dict = dict(trip_payload) if trip_payload else {}
 
         degrade_counts: dict[str, int] = {}
         audit_items: list[ServeRankAuditItem] = []
@@ -186,8 +197,8 @@ class ChargeServeAuditStore:
                     active_schema_version, config_hash, policy_version, feature_snapshot_digest,
                     total_evaluated, released_count, ood_rejected_count,
                     fallback_station_count, late_telemetry_station_count,
-                    degrade_reason_counts_json, trip_sentinel_fields_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    degrade_reason_counts_json, trip_sentinel_fields_json, trip_payload_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     receipt_id,
@@ -206,6 +217,7 @@ class ChargeServeAuditStore:
                     ranking.late_telemetry_station_count,
                     json.dumps(degrade_counts, ensure_ascii=False, sort_keys=True),
                     json.dumps(list(trip.sentinel_fields), ensure_ascii=False),
+                    json.dumps(payload_dict, ensure_ascii=False, sort_keys=True),
                 ),
             )
             for item in audit_items:
@@ -258,6 +270,7 @@ class ChargeServeAuditStore:
             degrade_reason_counts=degrade_counts,
             trip_sentinel_fields=trip.sentinel_fields,
             items=tuple(audit_items),
+            trip_payload=payload_dict,
         )
 
     def _hydrate_receipt(self, conn: sqlite3.Connection, row: sqlite3.Row) -> ServeAuditReceipt:
@@ -304,6 +317,7 @@ class ChargeServeAuditStore:
             degrade_reason_counts=dict(json.loads(str(row["degrade_reason_counts_json"]))),
             trip_sentinel_fields=tuple(json.loads(str(row["trip_sentinel_fields_json"]))),
             items=items,
+            trip_payload=dict(json.loads(str(row["trip_payload_json"]))),
         )
 
     def get_receipt(self, receipt_id: str) -> ServeAuditReceipt | None:

@@ -49,6 +49,17 @@ def build_argument_parser() -> argparse.ArgumentParser:
     export_cmd.add_argument("--corridor-id", default=None, help="可选：按高速走廊过滤")
     export_cmd.add_argument("--limit", type=int, default=200, help="导出最大回执条数")
 
+    retract_cmd = subparsers.add_parser("retract", help="撤回错报遥测快照并推进证据版本号")
+    retract_cmd.add_argument("--snapshot-ids", default="", help="逗号分隔的快照 ID 列表")
+    retract_cmd.add_argument("--frame-digests", default="", help="逗号分隔的帧摘要列表")
+    retract_cmd.add_argument("--reason", default="", help="撤回原因")
+    retract_cmd.add_argument("--retracted-by", default="cli", help="撤回操作人")
+
+    review_cmd = subparsers.add_parser("review", help="从既有推荐回执发起争议复核并出具排序变化回执")
+    review_cmd.add_argument("--dispute-id", required=True, help="争议号（幂等键，重试不新增有效结果）")
+    review_cmd.add_argument("--receipt-id", required=True, help="待复核的原始推荐回执号")
+    review_cmd.add_argument("--reason", default="", help="争议原因说明")
+
     serve_cmd = subparsers.add_parser("serve", help="启动纯标准库多线程 HTTP API 服务")
     serve_cmd.add_argument("--host", default="0.0.0.0", help="绑定监听地址")
     serve_cmd.add_argument("--port", type=int, default=8000, help="监听端口")
@@ -137,6 +148,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         _emit_json(manifest.to_dict())
         return 0
+
+    if args.command == "retract":
+        snapshot_ids = [int(item) for item in args.snapshot_ids.split(",") if item.strip()]
+        frame_digests = [item.strip() for item in args.frame_digests.split(",") if item.strip()]
+        if not snapshot_ids and not frame_digests:
+            parser.error("retract requires --snapshot-ids or --frame-digests")
+        receipt = pipeline.retract_telemetry(
+            snapshot_ids=snapshot_ids,
+            frame_digests=frame_digests,
+            reason=args.reason,
+            retracted_by=args.retracted_by,
+        )
+        _emit_json(receipt.to_dict())
+        return 0
+
+    if args.command == "review":
+        outcome = pipeline.review_receipt(
+            dispute_id=args.dispute_id,
+            original_receipt_id=args.receipt_id,
+            reason=args.reason,
+        )
+        _emit_json(outcome.to_dict())
+        return 0 if outcome.accepted else 2
 
     if args.command == "serve":
         if args.bootstrap_sample:

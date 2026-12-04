@@ -37,5 +37,9 @@
     "low_soc_margin_penalty": 1.40
   },
   "min_release_confidence": 0.42,
-  "default_top_k": 5
+  "default_top_k": 5,
+  "review_adjudication": {
+    "neighbor_prior_logit_margin": 0.45,
+    "conservative_prior_logit_margin": 0.75
+  }
 }

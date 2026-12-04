@@ -12,6 +12,14 @@ from ev_charger_features.charge_serve_audit import (
     ChargeServeAuditStore,
     ServeAuditReceipt,
 )
+from ev_charger_features.dispute_review import (
+    DisputeReviewOutcome,
+    DisputeReviewReceipt,
+    DisputeReviewService,
+    DisputeReviewStore,
+    ReviewAdjudicationPolicy,
+    ReviewRerunError,
+)
 from ev_charger_features.offline_prior_backup import (
     OfflinePriorBackupService,
     ResolvedStationFeatures,
@@ -22,6 +30,7 @@ from ev_charger_features.station_order_engine import RankingResult, StationOrder
 from ev_charger_features.telemetry_snapshot_db import (
     StationProfile,
     TelemetryIngestReceipt,
+    TelemetryRetractionReceipt,
     TelemetrySnapshotDB,
 )
 from ev_charger_features.trip_context_codec import (
@@ -76,6 +85,13 @@ class ChargerRecommendationPipeline:
         self.wait_predictor = QueueWaitPredictor.from_policy_dict(settings.ranking_policy)
         self.order_engine = StationOrderEngine.from_policy_dict(settings.ranking_policy)
         self.audit_store = ChargeServeAuditStore(settings.audit_db_path)
+        self.review_store = DisputeReviewStore(settings.audit_db_path)
+        self.review_service = DisputeReviewService(
+            audit_store=self.audit_store,
+            review_store=self.review_store,
+            snapshot_db=self.snapshot_db,
+            adjudication_policy=ReviewAdjudicationPolicy.from_policy_dict(settings.ranking_policy),
+        )
 
     @classmethod
     def from_dirs(
@@ -191,6 +207,7 @@ class ChargerRecommendationPipeline:
                 active_schema_version=self.schema_bridge.active_schema_version,
                 config_hash=self.schema_bridge.config_hash,
                 served_ts=trip.query_ts,
+                trip_payload=trip_payload,
             )
 
         return RecommendationOutcome(
@@ -204,6 +221,62 @@ class ChargerRecommendationPipeline:
 
     def list_stations(self, corridor_id: str | None = None) -> list[dict[str, Any]]:
         return [profile.to_dict() for profile in self.snapshot_db.list_stations(corridor_id=corridor_id)]
+
+    def retract_telemetry(
+        self,
+        *,
+        snapshot_ids: Iterable[int] | None = None,
+        frame_digests: Iterable[str] | None = None,
+        reason: str = "",
+        retracted_by: str = "api",
+    ) -> TelemetryRetractionReceipt:
+        """撤回一批错报遥测快照，撤回后不再参与实时特征、窗口序列与历史先验。"""
+        return self.snapshot_db.retract_snapshots(
+            snapshot_ids=snapshot_ids,
+            frame_digests=frame_digests,
+            reason=reason,
+            retracted_by=retracted_by,
+        )
+
+    def review_receipt(
+        self,
+        *,
+        dispute_id: str,
+        original_receipt_id: str,
+        reason: str = "",
+        pre_commit_hook: Any = None,
+    ) -> DisputeReviewOutcome:
+        """从既有推荐回执发起争议复核，另出一份说明排序变化的复核回执。"""
+
+        def _rerun(trip_payload: Mapping[str, Any], top_k: int) -> RankingResult:
+            outcome = self.recommend(trip_payload, top_k=top_k, persist_audit=False)
+            if not outcome.accepted or outcome.ranking is None:
+                raise ReviewRerunError("original trip payload no longer yields an accepted ranking")
+            return outcome.ranking
+
+        return self.review_service.review_receipt(
+            dispute_id=dispute_id,
+            original_receipt_id=original_receipt_id,
+            reason=reason,
+            rerun_fn=_rerun,
+            pre_commit_hook=pre_commit_hook,
+        )
+
+    def get_dispute_review(
+        self,
+        *,
+        dispute_id: str | None = None,
+        review_id: str | None = None,
+    ) -> DisputeReviewReceipt | None:
+        return self.review_service.get_review(dispute_id=dispute_id, review_id=review_id)
+
+    def list_dispute_reviews(
+        self,
+        *,
+        original_receipt_id: str | None = None,
+        limit: int = 50,
+    ) -> list[DisputeReviewReceipt]:
+        return self.review_service.list_reviews(original_receipt_id=original_receipt_id, limit=limit)
 
     def audit_health(self) -> AuditHealthSummary:
         return self.audit_store.summarize_health()
@@ -230,6 +303,8 @@ class ChargerRecommendationPipeline:
             "telemetry_journal_mode": self.snapshot_db.journal_mode(),
             "audit_journal_mode": self.audit_store.journal_mode(),
             "telemetry_counts": self.snapshot_db.count_snapshots(),
+            "evidence_version": self.snapshot_db.current_evidence_version(),
+            "dispute_review_count": self.review_store.count_reviews(),
             "bridge_cache": self.schema_bridge.cache_stats().to_dict(),
             "audit_health": self.audit_store.summarize_health().to_dict(),
         }

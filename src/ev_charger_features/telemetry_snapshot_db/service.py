@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import sqlite3
 import time
-from typing import Iterable
+from typing import Callable, Iterable
 
 from ev_charger_features.schema_version_bridge import CanonicalTelemetryFrame
 
@@ -15,8 +16,13 @@ from .contracts import (
     StationProfile,
     StoredTelemetrySnapshot,
     TelemetryIngestReceipt,
+    TelemetryRetractionReceipt,
+    TelemetryRetractionRecord,
     WatermarkState,
 )
+
+# 已撤回快照的统一排除条件：实时特征、窗口序列与历史先验共用，杜绝错报遥测直接或间接回流。
+_RETRACTION_FILTER = "snapshot_id NOT IN (SELECT snapshot_id FROM telemetry_retractions)"
 
 
 class TelemetrySnapshotDB:
@@ -90,6 +96,27 @@ class TelemetrySnapshotDB:
                     ON telemetry_snapshots (station_id, event_ts DESC);
                 CREATE INDEX IF NOT EXISTS idx_telemetry_corridor_ts
                     ON telemetry_snapshots (corridor_id, event_ts DESC);
+
+                CREATE TABLE IF NOT EXISTS telemetry_retractions (
+                    retraction_id TEXT NOT NULL,
+                    snapshot_id INTEGER NOT NULL UNIQUE,
+                    station_id TEXT NOT NULL,
+                    frame_digest TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    retracted_by TEXT NOT NULL,
+                    retracted_ts INTEGER NOT NULL,
+                    evidence_version INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_retractions_station
+                    ON telemetry_retractions (station_id, retracted_ts DESC);
+
+                CREATE TABLE IF NOT EXISTS evidence_version (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    version INTEGER NOT NULL
+                );
+
+                INSERT OR IGNORE INTO evidence_version (id, version) VALUES (1, 0);
                 """
             )
 
@@ -321,11 +348,11 @@ class TelemetrySnapshotDB:
         *,
         include_expired: bool = False,
     ) -> StoredTelemetrySnapshot | None:
-        """获取截止 as_of_ts 时刻该站最新的一条有效遥测（含迟到窗内数据）。"""
+        """获取截止 as_of_ts 时刻该站最新的一条有效遥测（含迟到窗内数据，已撤回帧除外）。"""
         status_clause = "" if include_expired else "AND arrival_status IN ('ON_TIME', 'LATE_ACCEPTED')"
         query = (
             f"SELECT * FROM telemetry_snapshots "
-            f"WHERE station_id = ? AND event_ts <= ? {status_clause} "
+            f"WHERE station_id = ? AND event_ts <= ? AND {_RETRACTION_FILTER} {status_clause} "
             f"ORDER BY event_ts DESC, snapshot_id DESC LIMIT 1"
         )
         with self._connect() as conn:
@@ -341,12 +368,13 @@ class TelemetrySnapshotDB:
         include_expired: bool = False,
         strict_before_end: bool = False,
     ) -> list[StoredTelemetrySnapshot]:
-        """按事件时间窗查询遥测序列；迟到窗内被接纳的数据仍被计入并保留标记。"""
+        """按事件时间窗查询遥测序列；迟到窗内被接纳的数据仍被计入并保留标记，已撤回帧一律剔除。"""
         upper_op = "<" if strict_before_end else "<="
         status_clause = "" if include_expired else "AND arrival_status IN ('ON_TIME', 'LATE_ACCEPTED')"
         query = (
             f"SELECT * FROM telemetry_snapshots "
-            f"WHERE station_id = ? AND event_ts >= ? AND event_ts {upper_op} ? {status_clause} "
+            f"WHERE station_id = ? AND event_ts >= ? AND event_ts {upper_op} ? "
+            f"AND {_RETRACTION_FILTER} {status_clause} "
             f"ORDER BY event_ts ASC, snapshot_id ASC"
         )
         with self._connect() as conn:
@@ -360,8 +388,8 @@ class TelemetrySnapshotDB:
         station_id: str | None = None,
         corridor_id: str | None = None,
     ) -> list[StoredTelemetrySnapshot]:
-        """严格读取 event_ts < as_of_ts 的历史有效快照，阻断未来时刻记录参与计算。"""
-        clauses = ["event_ts < ?", "arrival_status IN ('ON_TIME', 'LATE_ACCEPTED')"]
+        """严格读取 event_ts < as_of_ts 的历史有效快照，阻断未来记录与已撤回错报参与先验计算。"""
+        clauses = ["event_ts < ?", "arrival_status IN ('ON_TIME', 'LATE_ACCEPTED')", _RETRACTION_FILTER]
         params: list[object] = [int(as_of_ts)]
         if station_id:
             clauses.append("station_id = ?")
@@ -382,8 +410,166 @@ class TelemetrySnapshotDB:
             rows = conn.execute(
                 "SELECT arrival_status, COUNT(*) AS cnt FROM telemetry_snapshots GROUP BY arrival_status"
             ).fetchall()
+            retracted = int(
+                conn.execute("SELECT COUNT(*) FROM telemetry_retractions").fetchone()[0]
+            )
         counts = {status.value: 0 for status in ArrivalStatus}
         for row in rows:
             counts[str(row["arrival_status"])] = int(row["cnt"])
         counts["total"] = sum(counts.values())
+        counts["RETRACTED"] = retracted
         return counts
+
+    def current_evidence_version(self) -> int:
+        """读取当前遥测证据版本号：每生效一批撤回单调递增一次。"""
+        with self._connect() as conn:
+            row = conn.execute("SELECT version FROM evidence_version WHERE id = 1").fetchone()
+        return int(row[0]) if row else 0
+
+    def list_retractions(self) -> list[TelemetryRetractionRecord]:
+        """按撤回时间正序回放全部错报遥测撤回留痕。"""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM telemetry_retractions ORDER BY retracted_ts ASC, snapshot_id ASC"
+            ).fetchall()
+        return [
+            TelemetryRetractionRecord(
+                retraction_id=str(row["retraction_id"]),
+                snapshot_id=int(row["snapshot_id"]),
+                station_id=str(row["station_id"]),
+                frame_digest=str(row["frame_digest"]),
+                reason=str(row["reason"]),
+                retracted_by=str(row["retracted_by"]),
+                retracted_ts=int(row["retracted_ts"]),
+                evidence_version=int(row["evidence_version"]),
+            )
+            for row in rows
+        ]
+
+    def retract_snapshots(
+        self,
+        *,
+        snapshot_ids: Iterable[int] | None = None,
+        frame_digests: Iterable[str] | None = None,
+        reason: str = "",
+        retracted_by: str = "system",
+        retracted_ts: int | None = None,
+    ) -> TelemetryRetractionReceipt:
+        """撤回一批错报遥测快照：追加撤回留痕并在有新撤回时推进证据版本号。
+
+        同一快照重复撤回是幂等的（不重复计版本）；快照本体保持不可变，
+        所有在线特征、窗口序列与历史先验查询统一通过撤回表过滤。
+        """
+        now_ts = int(retracted_ts) if retracted_ts is not None else int(time.time())
+        requested_ids = {int(sid) for sid in (snapshot_ids or ())}
+        requested_digests = {str(digest) for digest in (frame_digests or ())}
+        if not requested_ids and not requested_digests:
+            raise ValueError("retract_snapshots requires at least one snapshot_id or frame_digest")
+
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            matched_digests: set[str] = set()
+            if requested_digests:
+                placeholders = ",".join("?" for _ in requested_digests)
+                digest_rows = conn.execute(
+                    f"SELECT snapshot_id, frame_digest FROM telemetry_snapshots "
+                    f"WHERE frame_digest IN ({placeholders})",
+                    sorted(requested_digests),
+                ).fetchall()
+                for row in digest_rows:
+                    requested_ids.add(int(row["snapshot_id"]))
+                    matched_digests.add(str(row["frame_digest"]))
+
+            found_rows: dict[int, sqlite3.Row] = {}
+            if requested_ids:
+                placeholders = ",".join("?" for _ in requested_ids)
+                id_rows = conn.execute(
+                    f"SELECT snapshot_id, station_id, frame_digest FROM telemetry_snapshots "
+                    f"WHERE snapshot_id IN ({placeholders})",
+                    sorted(requested_ids),
+                ).fetchall()
+                found_rows = {int(row["snapshot_id"]): row for row in id_rows}
+
+            already_rows = conn.execute(
+                "SELECT snapshot_id FROM telemetry_retractions"
+            ).fetchall()
+            already_set = {int(row["snapshot_id"]) for row in already_rows}
+
+            not_found_ids = sorted(sid for sid in requested_ids if sid not in found_rows)
+            new_ids = sorted(sid for sid in found_rows if sid not in already_set)
+            already_ids = sorted(sid for sid in found_rows if sid in already_set)
+
+            version_before = self._version_on_connection(conn)
+            batch_seed = f"{sorted(new_ids)}:{now_ts}:{reason}:{retracted_by}"
+            retraction_id = "ret_" + hashlib.sha256(batch_seed.encode("utf-8")).hexdigest()[:16]
+            for sid in new_ids:
+                row = found_rows[sid]
+                conn.execute(
+                    "INSERT INTO telemetry_retractions ("
+                    "retraction_id, snapshot_id, station_id, frame_digest, reason, "
+                    "retracted_by, retracted_ts, evidence_version"
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        retraction_id,
+                        sid,
+                        str(row["station_id"]),
+                        str(row["frame_digest"]),
+                        str(reason),
+                        str(retracted_by),
+                        now_ts,
+                        version_before + 1,
+                    ),
+                )
+            if new_ids:
+                conn.execute("UPDATE evidence_version SET version = version + 1 WHERE id = 1")
+            evidence_version = self._version_on_connection(conn)
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+        return TelemetryRetractionReceipt(
+            retraction_id=retraction_id,
+            retracted_snapshot_ids=tuple(new_ids),
+            already_retracted_snapshot_ids=tuple(already_ids),
+            not_found_snapshot_ids=tuple(not_found_ids),
+            unmatched_frame_digests=tuple(sorted(requested_digests - matched_digests)),
+            evidence_version=evidence_version,
+            retracted_ts=now_ts,
+            reason=str(reason),
+            retracted_by=str(retracted_by),
+        )
+
+    @staticmethod
+    def _version_on_connection(conn: sqlite3.Connection) -> int:
+        row = conn.execute("SELECT version FROM evidence_version WHERE id = 1").fetchone()
+        return int(row[0]) if row else 0
+
+    def commit_if_evidence_unchanged(
+        self,
+        expected_version: int,
+        commit_fn: Callable[[], None],
+    ) -> bool:
+        """乐观并发守卫：仅当证据版本号未变时才执行并提交 commit_fn。
+
+        复核等长耗时计算先读取版本号再基于该证据快照计算，提交前在同一
+        写事务内复核版本号；若期间发生并发撤回（版本号已推进），计算结果
+        基于旧证据，必须放弃生效，返回 False。
+        """
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            if self._version_on_connection(conn) != int(expected_version):
+                conn.rollback()
+                return False
+            commit_fn()
+            conn.commit()
+            return True
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()

@@ -16,10 +16,13 @@ ROUTE_CATALOG: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/routes", "summary": "返回所有已注册的 HTTP 业务路由清单"},
     {"method": "GET", "path": "/api/v1/stations", "summary": "按高速走廊查询已登记快充站台账"},
     {"method": "POST", "path": "/api/v1/telemetry/ingest", "summary": "批量写入多版本充电桩遥测并标注水位线迟到窗"},
+    {"method": "POST", "path": "/api/v1/telemetry/retract", "summary": "撤回错报遥测快照并推进证据版本号"},
     {"method": "POST", "path": "/api/v1/recommend", "summary": "执行特征兼容、断流回退、排队预估与校准精排推荐"},
     {"method": "GET", "path": "/api/v1/audit/receipts", "summary": "按走廊或回执编号查询历史推荐审计回执"},
     {"method": "GET", "path": "/api/v1/audit/health", "summary": "聚合查询线上遥测降级比例与 OOD 拒识健康看板"},
     {"method": "POST", "path": "/api/v1/audit/export", "summary": "原子导出服务回执 JSON 快照并返回 SHA-256 校验码"},
+    {"method": "POST", "path": "/api/v1/audit/review", "summary": "从既有推荐回执发起争议复核并出具排序变化回执"},
+    {"method": "GET", "path": "/api/v1/audit/reviews", "summary": "按争议号、复核号或原回执号查询复核回执"},
 )
 
 
@@ -118,6 +121,29 @@ class ChargerFeatureRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if route_path == "/api/v1/audit/reviews":
+            dispute_id = query.get("dispute_id", [None])[0]
+            review_id = query.get("review_id", [None])[0]
+            if dispute_id or review_id:
+                found_review = pipeline.get_dispute_review(dispute_id=dispute_id, review_id=review_id)
+                if found_review is None:
+                    self._send_json(
+                        HTTPStatus.NOT_FOUND,
+                        {"error": f"Review not found: {dispute_id or review_id}"},
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, found_review.to_dict())
+                return
+            original_receipt_id = query.get("receipt_id", [None])[0]
+            limit_raw = query.get("limit", ["20"])[0]
+            limit_val = int(limit_raw) if limit_raw.isdigit() else 20
+            reviews = pipeline.list_dispute_reviews(original_receipt_id=original_receipt_id, limit=limit_val)
+            self._send_json(
+                HTTPStatus.OK,
+                {"count": len(reviews), "reviews": [item.to_dict() for item in reviews]},
+            )
+            return
+
         self._send_json(HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {route_path}"})
 
     def do_POST(self) -> None:
@@ -150,6 +176,75 @@ class ChargerFeatureRequestHandler(BaseHTTPRequestHandler):
             outcome = pipeline.recommend(body, top_k=top_k_val, persist_audit=True)
             status = HTTPStatus.OK if outcome.accepted else HTTPStatus.UNPROCESSABLE_ENTITY
             self._send_json(status, outcome.to_dict())
+            return
+
+        if route_path == "/api/v1/telemetry/retract":
+            if not isinstance(body, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Expected JSON object for retraction"})
+                return
+            raw_ids = body.get("snapshot_ids") or []
+            raw_digests = body.get("frame_digests") or []
+            if not isinstance(raw_ids, list) or not isinstance(raw_digests, list):
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "snapshot_ids and frame_digests must be arrays"},
+                )
+                return
+            snapshot_ids: list[int] = []
+            for item in raw_ids:
+                if isinstance(item, int) and not isinstance(item, bool):
+                    snapshot_ids.append(item)
+                elif isinstance(item, str) and item.isdigit():
+                    snapshot_ids.append(int(item))
+                else:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": f"Invalid snapshot_id: {item!r}"},
+                    )
+                    return
+            frame_digests = [str(item) for item in raw_digests]
+            if not snapshot_ids and not frame_digests:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "Provide at least one snapshot_id or frame_digest to retract"},
+                )
+                return
+            receipt = pipeline.retract_telemetry(
+                snapshot_ids=snapshot_ids,
+                frame_digests=frame_digests,
+                reason=str(body.get("reason", "")),
+                retracted_by=str(body.get("retracted_by", "http_api")),
+            )
+            self._send_json(HTTPStatus.OK, receipt.to_dict())
+            return
+
+        if route_path == "/api/v1/audit/review":
+            if not isinstance(body, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Expected JSON object for dispute review"})
+                return
+            dispute_id = str(body.get("dispute_id", "")).strip()
+            receipt_id = str(body.get("receipt_id", "")).strip()
+            if not dispute_id or not receipt_id:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "dispute_id and receipt_id are required"},
+                )
+                return
+            outcome = pipeline.review_receipt(
+                dispute_id=dispute_id,
+                original_receipt_id=receipt_id,
+                reason=str(body.get("reason", "")),
+            )
+            if outcome.accepted:
+                self._send_json(HTTPStatus.OK, outcome.to_dict())
+                return
+            error_code = outcome.error or ""
+            if error_code == "ORIGINAL_NOT_FOUND":
+                self._send_json(HTTPStatus.NOT_FOUND, outcome.to_dict())
+            elif error_code == "STALE_EVIDENCE":
+                self._send_json(HTTPStatus.CONFLICT, outcome.to_dict())
+            else:
+                self._send_json(HTTPStatus.UNPROCESSABLE_ENTITY, outcome.to_dict())
             return
 
         if route_path == "/api/v1/audit/export":
